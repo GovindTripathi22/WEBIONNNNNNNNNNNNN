@@ -25,6 +25,8 @@ export default function ARStage() {
   const {
     selectedGarmentId,
     garments,
+    isLiveMode,
+    selectedLiveGarment,
     mediaPipeEnabled,
     landmarksVisible,
     toggleLandmarks,
@@ -37,6 +39,7 @@ export default function ARStage() {
   const {
     landmarks,
     confidence,
+    segmentationMask,
     fps,
     isLoading: mediaPipeLoading,
     error: mediaPipeError
@@ -112,6 +115,8 @@ export default function ARStage() {
               <GarmentOverlay
                 containerWidth={dimensions.width}
                 containerHeight={dimensions.height}
+                landmarks={landmarks}
+                segmentationMask={segmentationMask}
               />
             </div>
           </div>
@@ -173,8 +178,13 @@ export default function ARStage() {
           <div className="flex flex-wrap gap-2">
             {/* Garment Info */}
             {selectedGarment && (
-              <div className="text-xs text-white bg-primary/20 border border-primary/30 backdrop-blur-sm px-3 py-1.5 rounded-full inline-flex items-center gap-2">
-                <span className="uppercase font-bold tracking-tighter">Item:</span>
+              <div className={cn(
+                "text-xs text-white backdrop-blur-sm px-3 py-1.5 rounded-full inline-flex items-center gap-2 border",
+                isLiveMode ? "bg-red-500/20 border-red-500/30" : "bg-primary/20 border-primary/30"
+              )}>
+                <span className="uppercase font-bold tracking-tighter">
+                  {isLiveMode ? '🔴 Live Pick:' : 'Item:'}
+                </span>
                 <span className="font-medium italic">{selectedGarment.name}</span>
               </div>
             )}

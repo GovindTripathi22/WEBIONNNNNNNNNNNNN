@@ -5,12 +5,12 @@ from app.services.pose_service import PoseService
 from app.models.schemas import PoseDetectionResult
 
 from ...core.model_manager import ModelManager
-from ...core.device_manager import DeviceManager, initialize_device_manager
+from ...core.device_manager import DeviceManager, get_device_manager
 
 router = APIRouter(prefix="/pose", tags=["pose"])
 
 # Initialize services
-device_manager = initialize_device_manager()
+device_manager = get_device_manager()
 model_manager = ModelManager(device_manager)
 pose_service = PoseService(model_manager, device_manager)
 

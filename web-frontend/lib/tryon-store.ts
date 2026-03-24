@@ -5,6 +5,7 @@ import type { Garment, Transform, PoseConfidence, Status, LiveGarment } from './
 interface TryonState {
   // Mode
   activeMode: 'ar' | 'photo';
+  isLiveMode: boolean;
 
   // Garments
   garments: Garment[];
@@ -94,6 +95,7 @@ interface TryonState {
   setSelectedLiveGarment: (garment: LiveGarment | null) => void;
   setLiveSession: (session: any | null) => void;
   setFitData: (data: any | null) => void;
+  setLiveMode: (isLiveMode: boolean) => void;
 }
 
 const defaultTransform: Transform = {
@@ -110,6 +112,7 @@ export const useTryonStore = create<TryonState>()(
     (set: any, get: any) => ({
       // Initial state
       activeMode: 'ar',
+      isLiveMode: false,
       garments: [],
       selectedGarmentId: null,
       transform: { ...defaultTransform },
@@ -411,6 +414,7 @@ export const useTryonStore = create<TryonState>()(
 
       setLiveSession: (session: any | null) => set({ liveSession: session }),
       setFitData: (data: any | null) => set({ fitData: data }),
+      setLiveMode: (isLiveMode: boolean) => set({ isLiveMode }),
     }),
     {
       name: 'tryon-store-v2',

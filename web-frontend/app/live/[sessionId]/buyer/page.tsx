@@ -24,7 +24,7 @@ export default function BuyerPage({ params }: { params: { sessionId: string } })
   const router = useRouter();
   const [session, setSession] = useState<LiveSession | null>(null);
   const [buyerId] = useState(() => `buyer-${Math.floor(Math.random() * 1000)}`);
-  const { setSelectedLiveGarment, setMode } = useTryonStore();
+  const { setSelectedLiveGarment, setMode, setLiveMode } = useTryonStore();
 
   // Poll for session updates
   useEffect(() => {
@@ -71,6 +71,7 @@ export default function BuyerPage({ params }: { params: { sessionId: string } })
     if (!session?.activeGarment) return;
     
     // Handoff to AR store
+    setLiveMode(true);
     setSelectedLiveGarment(session.activeGarment);
     setMode('ar');
     router.push('/try-on');

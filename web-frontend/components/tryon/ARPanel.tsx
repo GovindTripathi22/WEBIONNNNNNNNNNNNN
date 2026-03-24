@@ -39,6 +39,7 @@ export default function ARPanel() {
     snapToShoulders,
     setSnapToShoulders,
     poseConfidence,
+    isLiveMode,
     clearAll,
     openAROnboarding,
     loadGarmentPosition,
@@ -184,6 +185,18 @@ export default function ARPanel() {
 
   return (
     <div className="w-full h-full p-4 space-y-6 overflow-y-auto">
+      {isLiveMode && (
+        <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 flex items-center gap-3">
+          <div className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+          <div className="text-xs font-bold text-red-500 uppercase tracking-wider">
+            Live Session Active
+          </div>
+          <div className="ml-auto text-[10px] text-red-500/70 font-medium">
+            Gallery Locked
+          </div>
+        </div>
+      )}
+
       {/* Quick Tour Button */}
       <Button
         variant="outline"
@@ -294,12 +307,15 @@ export default function ARPanel() {
           {garments.slice(0, 6).map((garment) => (
             <button
               key={garment.id}
-              onClick={() => selectGarment(garment.id)}
-              className={`relative aspect-square rounded-md border-2 overflow-hidden transition-all hover:scale-105 ${
+              onClick={() => !isLiveMode && selectGarment(garment.id)}
+              disabled={isLiveMode}
+              className={`relative aspect-square rounded-md border-2 overflow-hidden transition-all ${
+                !isLiveMode && 'hover:scale-105'
+              } ${
                 selectedGarmentId === garment.id
                   ? 'border-primary ring-2 ring-primary/20'
                   : 'border-border hover:border-primary/50'
-              }`}
+              } ${isLiveMode && selectedGarmentId !== garment.id ? 'opacity-30 grayscale' : ''}`}
             >
               <Image
                 src={garment.src}
@@ -326,7 +342,7 @@ export default function ARPanel() {
             size="sm"
             variant="outline"
             onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
+            disabled={uploading || isLiveMode}
             className="flex-1"
           >
             {uploading ? (
@@ -337,12 +353,12 @@ export default function ARPanel() {
             ) : (
               <>
                 <Plus className="h-4 w-4 mr-2" />
-                Add Garment
+                {isLiveMode ? 'Upload Locked' : 'Add Garment'}
               </>
             )}
           </Button>
 
-          {selectedGarment && selectedGarment.id.startsWith('custom-') && (
+          {selectedGarment && selectedGarment.id.startsWith('custom-') && !isLiveMode && (
             <Button
               size="sm"
               variant="outline"
@@ -434,11 +450,11 @@ export default function ARPanel() {
         <Button
           variant="outline"
           onClick={clearAll}
-          disabled={!selectedGarment}
+          disabled={!selectedGarment || isLiveMode}
           className="w-full"
         >
           <Trash2 className="h-4 w-4 mr-2" />
-          Clear All
+          {isLiveMode ? 'Live - Cannot Clear' : 'Clear All'}
         </Button>
       </section>
     </div>

@@ -4,13 +4,13 @@ from typing import Optional
 from ...services.garment_service import GarmentService
 from ...models.schemas import GarmentDetectionResponse, ProcessingOptions, ImageValidation
 from ...core.model_manager import ModelManager
-from ...core.device_manager import DeviceManager, initialize_device_manager
+from ...core.device_manager import DeviceManager, get_device_manager
 from ...config import settings
 
 router = APIRouter(prefix="/garment", tags=["garment"])
 
 # Initialize services (in production, these would be dependency injected)
-device_manager = initialize_device_manager()
+device_manager = get_device_manager()
 model_manager = ModelManager(device_manager)
 garment_service = GarmentService(model_manager, device_manager)
 
@@ -140,40 +140,52 @@ async def validate_image(file: UploadFile = File(...)):
 
 @router.post("/scan-garment")
 async def scan_garment(file: UploadFile = File(...)):
-    """Quick scan for garment metadata during live shopping"""
+    """
+    Enhanced scan for garment with background removal and clean cutout.
+    Returns: {id, cutout_url, mask_url, bbox, type, confidence}
+    """
     if not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="File must be an image")
     
     content = await file.read()
     
     try:
-        # Use existing garment service for detection
+        # 1. Detect garment using existing service
+        # We need the image as numpy for processing
+        from ...core.image_processor import ImageProcessor, ImageUtils
+        image_processor = ImageProcessor()
+        img_np = image_processor._bytes_to_numpy(content)
+        
         result = await garment_service.process_garment_image(content)
         
         if not result:
             raise HTTPException(status_code=404, detail="No garment detected")
             
-        # Add recommended size heuristic based on area ratio
-        area_ratio = result.dimensions.get("area_ratio", 0.5)
-        recommended_size = "M"
-        if area_ratio > 0.6: recommended_size = "XL"
-        elif area_ratio > 0.45: recommended_size = "L"
-        elif area_ratio < 0.25: recommended_size = "S"
+        # 2. Generate clean cutout and mask using enhanced pipeline
+        cutout_data = await image_processor.get_garment_cutout(img_np)
+        
+        # 3. Convert to base64 for response (cutout_url, mask_url)
+        cutout_base64 = ImageUtils.numpy_to_base64(cutout_data["cutout"], format="PNG")
+        mask_base64 = ImageUtils.numpy_to_base64(cutout_data["mask"], format="PNG")
+        
+        # 4. Generate unique ID for this scan
+        import uuid
+        scan_id = str(uuid.uuid4())
 
         return {
-            "type": result.type,
-            "color": result.features.color_name,
-            "bounding_box": {
+            "id": scan_id,
+            "cutout_url": f"data:image/png;base64,{cutout_base64}",
+            "mask_url": f"data:image/png;base64,{mask_base64}",
+            "bbox": {
                 "x1": result.bbox.x1,
                 "y1": result.bbox.y1,
                 "x2": result.bbox.x2,
                 "y2": result.bbox.y2
             },
-            "dimensions": {
-                **result.dimensions,
-                "recommended_size": recommended_size
-            },
+            "type": result.type,
             "confidence": result.confidence
         }
     except Exception as e:
+        import traceback
+        print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))

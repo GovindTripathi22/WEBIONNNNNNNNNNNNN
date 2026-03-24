@@ -13,10 +13,10 @@ import logging
 from io import BytesIO
 from PIL import Image, ImageOps
 from typing import Optional, Tuple, Dict, Any, List, Union
-from pathlib import Path
+import hashlib
 import tempfile
 import aiofiles
-import hashlib
+from rembg import remove
 from dataclasses import dataclass
 from enum import Enum
 
@@ -175,6 +175,78 @@ class ImageProcessor:
         self.config = processing_config or ImageProcessingConfig()
         self.logger = logging.getLogger(f"{__name__}.ImageProcessor")
     
+    async def remove_background(self, image: np.ndarray, alpha_matting: bool = True) -> np.ndarray:
+        """Remove background from image using rembg (U2Net)"""
+        try:
+            # rembg expects BGR or RGB, we'll ensure BGR for OpenCV consistency
+            # If input is 3-channel, it's likely BGR
+            if image.shape[2] == 3:
+                # rembg internally handles conversion but we can be explicit
+                # We'll pass the image as is; rembg.remove handles numpy arrays
+                result = remove(image, alpha_matting=alpha_matting)
+                return result
+            return image
+        except Exception as e:
+            self.logger.error(f"Rembg background removal failed: {e}")
+            # Fallback to CV-based method if rembg fails
+            return await self._remove_background_cv(image)
+
+    async def _remove_background_cv(self, image: np.ndarray) -> np.ndarray:
+        """Internal CV-based background removal fallback"""
+        try:
+            h, w = image.shape[:2]
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            
+            # Simplified version of previous CV logic
+            blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+            _, mask = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+            
+            # Morphological cleanup
+            kernel = np.ones((5, 5), np.uint8)
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+            
+            # Smooth edges
+            mask = cv2.GaussianBlur(mask, (7, 7), 0)
+            
+            b, g, r = cv2.split(image)
+            return cv2.merge([b, g, r, mask])
+        except Exception as e:
+            self.logger.error(f"CV fallback failed: {e}")
+            return image
+
+    async def get_garment_cutout(self, image: np.ndarray, bbox: Optional[Dict[str, float]] = None) -> Dict[str, np.ndarray]:
+        """
+        Generate a clean garment cutout with mask.
+        Returns a dict with 'cutout' (RGBA) and 'mask' (binary).
+        """
+        # 1. Background removal using rembg
+        rgba = await self.remove_background(image)
+        
+        # 2. Extract mask from alpha channel
+        _, _, _, alpha = cv2.split(rgba)
+        
+        # 3. Clean and smooth mask
+        mask = cv2.GaussianBlur(alpha, (3, 3), 0)
+        _, binary_mask = cv2.threshold(mask, 127, 255, cv2.THRESH_BINARY)
+        
+        # 4. If bbox provided, we can ensure we only keep the garment in that area
+        # but rembg is usually good enough on its own.
+        
+        # 5. Crop tightly to the mask content
+        coords = cv2.findNonZero(binary_mask)
+        if coords is not None:
+            x, y, w, h = cv2.boundingRect(coords)
+            cutout = rgba[y:y+h, x:x+w]
+            cropped_mask = binary_mask[y:y+h, x:x+w]
+        else:
+            cutout = rgba
+            cropped_mask = binary_mask
+            
+        return {
+            "cutout": cutout,
+            "mask": cropped_mask
+        }
+
     async def process_image(self, 
                            image_data: Union[bytes, np.ndarray, Image.Image],
                            config: ImageProcessingConfig = None) -> ProcessedImage:
@@ -352,9 +424,12 @@ class ImageUtils:
             else:
                 image = image.astype(np.uint8)
         
-        # Convert BGR to RGB if needed
-        if len(image.shape) == 3 and image.shape[2] == 3:
-            image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        # Convert color space if needed
+        if len(image.shape) == 3:
+            if image.shape[2] == 3:
+                image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            elif image.shape[2] == 4:
+                image = cv2.cvtColor(image, cv2.COLOR_BGRA2RGBA)
         
         # Convert to PIL Image
         pil_image = Image.fromarray(image)

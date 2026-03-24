@@ -13,6 +13,7 @@ export interface PoseDetectionResult {
   landmarks: PoseLandmark[];
   worldLandmarks: PoseLandmark[];
   confidence: number;
+  segmentationMask?: any; // MediaPipe Mask
 }
 
 export interface PoseDetectionConfig {
@@ -35,6 +36,8 @@ export function usePoseDetection(
   const animationFrameRef = useRef<number | undefined>(undefined);
   const lastVideoTimeRef = useRef(-1);
   const fpsCounterRef = useRef({ frames: 0, lastTime: performance.now() });
+  const smoothedLandmarksRef = useRef<PoseLandmark[] | null>(null);
+  const SMOOTHING_FACTOR = 0.65; // High smoothing for stability
 
   // Initialize MediaPipe
   useEffect(() => {
@@ -60,7 +63,8 @@ export function usePoseDetection(
           numPoses: 1,
           minPoseDetectionConfidence: config.minDetectionConfidence || 0.5,
           minTrackingConfidence: config.minTrackingConfidence || 0.5,
-          minPosePresenceConfidence: 0.5
+          minPosePresenceConfidence: 0.5,
+          outputSegmentationMasks: true
         });
 
         if (mounted) {
@@ -114,26 +118,39 @@ export function usePoseDetection(
           const landmarks = result.landmarks[0];
           const worldLandmarks = result.worldLandmarks ? result.worldLandmarks[0] : [];
 
+          // Smoothing implementation (EMA)
+          let finalLandmarks = landmarks.map(l => ({
+            x: 1 - l.x, // Flip X coordinate
+            y: l.y,
+            z: l.z,
+            visibility: l.visibility
+          }));
+
+          if (smoothedLandmarksRef.current) {
+            finalLandmarks = finalLandmarks.map((l, i) => {
+              const prev = smoothedLandmarksRef.current![i];
+              return {
+                x: prev.x * SMOOTHING_FACTOR + l.x * (1 - SMOOTHING_FACTOR),
+                y: prev.y * SMOOTHING_FACTOR + l.y * (1 - SMOOTHING_FACTOR),
+                z: prev.z * SMOOTHING_FACTOR + l.z * (1 - SMOOTHING_FACTOR),
+                visibility: l.visibility
+              };
+            });
+          }
           // Calculate overall confidence from visible landmarks
           const visibleLandmarks = landmarks.filter(l => (l.visibility || 0) > 0.5);
           const confidence = visibleLandmarks.length / landmarks.length;
 
-          // Mirror landmarks to match mirrored video (selfie view)
-          // Video is mirrored with scale-x-[-1], so flip X coordinates
           setLastResult({
-            landmarks: landmarks.map(l => ({
-              x: 1 - l.x, // Flip X coordinate for mirrored video
-              y: l.y,
-              z: l.z,
-              visibility: l.visibility
-            })),
+            landmarks: finalLandmarks,
             worldLandmarks: worldLandmarks.map(l => ({
               x: -l.x, // Flip world X coordinate
               y: l.y,
               z: l.z,
               visibility: l.visibility
             })),
-            confidence
+            confidence,
+            segmentationMask: result.segmentationMasks ? result.segmentationMasks[0] : null
           });
         } else {
           setLastResult(null);
@@ -165,6 +182,7 @@ export function usePoseDetection(
     landmarks: lastResult?.landmarks || null,
     worldLandmarks: lastResult?.worldLandmarks || null,
     confidence: lastResult?.confidence || 0,
+    segmentationMask: lastResult?.segmentationMask || null,
     fps
   };
 }

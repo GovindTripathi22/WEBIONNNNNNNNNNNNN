@@ -96,6 +96,13 @@ export interface Garment {
 
   // Keypoint data (for precise AR alignment)
   keypoints?: GarmentKeypointData;
+
+  // Fit recommendation (Live mode)
+  fitRecommendation?: {
+    size: string;
+    fit: string;
+    confidence: number;
+  };
 }
 
 export interface ImageSelection {
